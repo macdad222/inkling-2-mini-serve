@@ -25,37 +25,47 @@ services:
     volumes:
       # HF cache so weights survive container recreation
       - ${HOME}/.cache/huggingface:/root/.cache/huggingface
-    command: >
-      vllm serve thinkingmachines/Inkling-2-Mini
-      --host 0.0.0.0
-      --port 8000
-      --served-model-name Inkling-2-Mini
+    # bash -c so the token env var expands inside the container
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        vllm serve thinkingmachines/Inkling-2-Mini \
+          --host 0.0.0.0 \
+          --port 8000 \
+          --served-model-name Inkling-2-Mini \
+          \
+          --trust-remote-code \
+          --dtype auto \
+          --tensor-parallel-size 2 \
+          \
+          --kv-cache-dtype fp8 \
+          --gpu-memory-utilization 0.97 \
+          --max-model-len 262144 \
+          \
+          --enable-prefix-caching \
+          --enable-chunked-prefill \
+          --max-num-batched-tokens 4096 \
+          --max-num-seqs 32 \
+          \
+          --speculative-config '{"method":"dspark","num_speculative_tokens":7,"draft_sample_method":"probabilistic"}' \
+          \
+          --reasoning-parser inkling \
+          --tool-call-parser inkling \
+          --enable-auto-tool-choice \
+          \
+          --api-key "$${VLLM_API_TOKEN}"
 
-      # --- model / engine ---
-      --trust-remote-code
-      --dtype auto
-      --tensor-parallel-size 2
-
-      # --- memory: fp8 KV is what makes 262k ctx fit on 32GB cards ---
-      --kv-cache-dtype fp8
-      --gpu-memory-utilization 0.97
-      --max-model-len 262144
-
-      # --- scheduling ---
-      --enable-prefix-caching
-      --enable-chunked-prefill
-      --max-num-batched-tokens 4096
-      --max-num-seqs 32
-
-      # --- speculative decode: the big lever on looped models ---
-      # 36 effective layer-passes per token make each step expensive;
-      # DSpark 7-token probabilistic draft measured 3.87 accepted/verify.
-      --speculative-config {"method":"dspark","num_speculative_tokens":7,"draft_sample_method":"probabilistic"}
-
-      # --- agent-facing parsers ---
-      --reasoning-parser inkling
-      --tool-call-parser inkling
-      --enable-auto-tool-choice
-
-      # --- auth (from env, never hardcoded) ---
-      --api-key $${VLLM_API_TOKEN}
+# Flag notes (why each matters for THIS model):
+#
+# --kv-cache-dtype fp8 ........ halves KV footprint; this + util 0.97 is what
+#                                makes 262k context fit on 32GB cards. The looped
+#                                arch has a ~15GiB KV pool floor.
+# --speculative-config ........ 36 effective layer-passes per token make each
+#                                step expensive; DSpark 7-token draft measured
+#                                3.87 accepted/verify. Tail positions still
+#                                accept 35% -> try 9 (see TUNING.md).
+# --tensor-parallel-size 2 .... no NVLink on consumer boards = PCIe all-reduce
+#                                per layer boundary. A/B --enable-expert-parallel.
+# --max-num-batched-tokens .... co-tuned with util 0.97 + 32 seqs so 262k fits.
+# --enable-prefix-caching ..... agentic workloads resend big system prompts.
+# --reasoning/--tool parsers .. native inkling thinking + tool calls for agents.
