@@ -11,7 +11,7 @@ A production-tested recipe for serving [Thinking Machines' Inkling 2 Mini](https
 | DSpark-7 acceptance | 3.87 tokens per verify step |
 | Acceptance by draft position | 0.84 / 0.70 / 0.60 / 0.52 / 0.46 / 0.40 / 0.35 |
 
-For comparison, the fastest public numbers we found elsewhere: 210 tok/s decode on a 96GB M5 Ultra Mac Studio (@exolabs), 125 tok/s on M5 Max.
+For comparison: @coldniko's Strata (custom CUDA engine) reports 440 tok/s single-stream on one RTX 5090 with its SQ-20 quant (structured-output workload, their bench) and ~2,270 tok/s aggregate at 64 concurrent. The best measured vLLM single-stream elsewhere is ~190 tok/s on an RTX Pro 6000. @exolabs posts 210 tok/s on a 96GB M5 Ultra, 125 tok/s on M5 Max.
 
 ## Quick start
 
@@ -49,6 +49,7 @@ See [TUNING.md](TUNING.md) for the full list — spec length 7→9 A/B, expert-p
 
 ## Community context
 
+- [@coldniko](https://x.com/coldniko) — Strata engine: 440 tok/s single-stream on RTX 5090 (SQ-20 quant, structured output), 2,270 tok/s at 64 concurrent — custom loop-arch kernels, currently the fastest public single-stream claim
 - [@exolabs](https://x.com/exolabs) — 210 tok/s decode / 3620 tok/s prefill on M5 Ultra, 125 tok/s on M5 Max (EXO engine, macOS)
 - [@onloglogn](https://x.com/onloglogn) — LoopCD-Hidden patch lifted DFlash-2 acceptance from 3.41 → 4.13 tok/verify on code tasks
 - [@Alexintosh](https://x.com/Alexintosh) — reported 1,504.3 tok/s on Inkling-mini-2 (no recipe published yet)

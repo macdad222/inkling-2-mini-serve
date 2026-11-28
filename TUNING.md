@@ -11,12 +11,26 @@ Known public numbers, by metric:
 
 | Source | Metric | Number | Hardware |
 |---|---|---|---|
-| This repo | single-stream decode | ~280 tok/s | 2× RTX 5090, vLLM nightly, NVFP4, DSpark-7 |
+| This repo | single-stream decode (mixed agentic, long ctx) | ~280 tok/s | 2× RTX 5090, vLLM nightly, NVFP4, DSpark-7 |
+| [@coldniko / Strata](https://x.com/coldniko/status/2126649169276174602) | single-stream, structured output | 440.3 tok/s | 1× RTX 5090, SQ-20 quant |
+| [@coldniko / Strata](https://x.com/coldniko/status/2126649169276174602) | single-stream, code | 361.9 tok/s | 1× RTX 5090, SQ-20 quant |
+| [@coldniko / Strata](https://x.com/coldniko/status/2126649169276174602) | single-stream, structured | 411.8 tok/s | 1× RTX Pro 6000 96GB |
+| [@coldniko / Strata](https://x.com/coldniko/status/2126649169276174602) | aggregate @ 64 concurrent | 2,270 / 2,508 tok/s | RTX 5090 / RTX Pro 6000 |
+| [@coldniko / Strata](https://x.com/coldniko/status/2126649169276174602) | 60K prompt processing | 19,654 tok/s | 1× RTX 5090 |
+| vLLM reference points (measured by third parties) | single-stream | 158–190 tok/s | 1× RTX 5090 / RTX Pro 6000 (Runpod, Petronella, HF hill-climb) |
 | [@exolabs](https://x.com/exolabs) | single-stream decode | 210 tok/s | M5 Ultra 96GB (EXO engine) |
 | [@exolabs](https://x.com/exolabs) | single-stream decode | 125 tok/s | M5 Max 48GB |
-| [@coldniko](https://x.com/coldniko/status/2126649169276174602) | aggregate @ 64 concurrent | up to 3,000 tok/s | NVIDIA ("Strata" engine, recipe unpublished at time of writing) |
-| [@coldniko](https://x.com/coldniko/status/2126649169276174602) | prompt processing | up to 22,000 tok/s | same |
 | [@Alexintosh](https://x.com/Alexintosh) | aggregate (assumed) | 1,504.3 tok/s | not stated |
+
+## Strata (@coldniko) — what we verified (2026-11-28)
+
+From the [engine's benchmark infographic](https://x.com/coldniko/status/2126649169276174602) and its [repo](https://github.com/Niko1221/Strata) (MIT, llama.cpp-lineage custom CUDA/HIP/SYCL engine):
+
+- 440.3 tok/s single-stream structured output on one RTX 5090 (575W); 361.9 code; 19,654 tok/s reading a 60K prompt. RTX Pro 6000 96GB: 411.8 structured / 356.9 code.
+- Claims "faster than llama.cpp & SGLang and vLLM" for Inkling 2 Mini. Against measured vLLM single-stream on the same card class (~158–190 tok/s), that's a ~2.3–2.8× gap if it holds.
+- Their quant: SQ-20 pack = 19.37 GB — roughly the same size as the native NVFP4 checkpoint (~18.8 GB), so the speed edge is the engine (fused loop-arch kernels), not a smaller quant. "Lossless" is their label.
+- Caveats before treating 440 as directly comparable to our 280: workload differs (structured output maximizes draft acceptance — "up to 3000 depending on work"), the context length and thinking mode of the single-stream bench are unpublished, and their own benchmark protocol is explicitly still a draft.
+- No 262k fp8-KV production story: SQ-20 leaves ~4 GB of KV headroom on a 24 GB card — fine for 60K prompts, not 262k agentic serving on one card.
 
 Compare like with like.
 
@@ -37,6 +51,7 @@ Reproduce with `scripts/measure_acceptance.py`.
 3. **DFlash2 draft model** — `incoai/Inkling-2-Mini-DFlash2` (~1GB on HF) exists and is what the TensorFold DGX-Spark recipe uses. Community data point: DFlash-2 acceptance on code improved **3.41 → 4.13 tok/verify** with a "LoopCD-Hidden" patch (@onloglogn, ~90 lines, 0% latency overhead). Our DSpark-7 sits at 3.87 on mixed traffic — same league, so a LoopCD-style improvement would be worth ~+10%. Check whether the running vLLM nightly supports `method:"dflash"` before queueing the A/B.
 4. **`--enable-async-scheduling`** if present in the current nightly — cheap overlap win for tool-calling agents.
 5. **`--max-num-batched-tokens` 4096 → 8192** — prefill throughput for large agentic prompts. Risky at `0.97` utilization with 262k ctx; the current trio (fp8 KV + 0.97 + 4096 + 32 seqs) is what made 262k fit. Only touch with the KV floor in mind.
+6. **Benchmark Strata on identical hardware** — headless server on one 5090 (or layer-split across both), SQ-20 pack. Quantifies the custom-kernel gap vs vLLM on the same silicon. Userspace install, separate port, no sudo; does not touch the vLLM production container.
 
 ## Context on the looped architecture
 
